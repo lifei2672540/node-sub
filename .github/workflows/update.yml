@@ -1,0 +1,55 @@
+name: Update subscription
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */6 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-sub
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch nodes (base64 subscription)
+        run: python3 extract.py --all --format base64 --dir . --out sub.txt --deadline 120 --timeout 15
+
+      - name: Fetch nodes (Clash YAML)
+        run: python3 extract.py --all --format clash --dir . --out clash.yaml --deadline 120 --timeout 15
+
+      - name: Fetch nodes (plain links)
+        run: python3 extract.py --all --format links --dir . --out links.txt --deadline 120 --timeout 15
+
+      - name: Show counts
+        run: |
+          python3 - <<'PY'
+          import base64
+          d = base64.b64decode(open("sub.txt").read()).decode("utf-8", "ignore")
+          n = sum(1 for l in d.splitlines() if "://" in l)
+          print("nodes:", n)
+          PY
+          ls -la sub.txt clash.yaml links.txt
+
+      - name: Commit updated subscription
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sub.txt clash.yaml links.txt
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "Update subscription $(date -u +%Y-%m-%dT%H:%MZ)"
+            git push
+          fi
