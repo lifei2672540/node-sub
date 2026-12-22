@@ -106,6 +106,28 @@ def api(ctrl_port, method, path, body=None, timeout=10):
     return json.loads(raw) if raw else {}
 
 
+def sanitize(proxy_lines, names):
+    lines = list(proxy_lines)
+    kept = list(names)
+    for _ in range(300):
+        with open("mihomo-check.yaml", "w", encoding="utf-8") as f:
+            f.write(build_config(lines, kept, 17890, 19090))
+        proc = subprocess.run(["./mihomo", "-t", "-f", "mihomo-check.yaml"],
+                              capture_output=True, text=True, timeout=60)
+        if proc.returncode == 0:
+            return lines, kept
+        m = re.search(r"proxy (\d+):", proc.stdout + proc.stderr)
+        if not m:
+            log("mihomo config check failed: %s" % (proc.stdout + proc.stderr)[-500:])
+            raise RuntimeError("mihomo config invalid")
+        idx = int(m.group(1))
+        if idx >= len(lines):
+            raise RuntimeError("mihomo config invalid at %d" % idx)
+        del lines[idx]
+        del kept[idx]
+    raise RuntimeError("too many invalid proxies")
+
+
 def wait_ready(ctrl_port, proc):
     for _ in range(60):
         if proc.poll() is not None:
@@ -194,6 +216,8 @@ def main():
             kept_names.append(json.loads('"%s"' % m.group(1)))
     link_by_name = dict(renamed)
     log("clash convertible: %d" % len(kept_names))
+    proxy_lines, kept_names = sanitize(proxy_lines, kept_names)
+    log("mihomo valid: %d" % len(kept_names))
 
     procs = []
     try:
