@@ -15,7 +15,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -32,21 +32,32 @@ jobs:
       - name: Fetch nodes (plain links)
         run: python3 extract.py --all --format links --dir . --out links.txt --deadline 120 --timeout 15
 
+      - name: Download mihomo core
+        run: |
+          curl -sL -o mihomo.gz https://github.com/MetaCubeX/mihomo/releases/download/v1.19.20/mihomo-linux-amd64-v1.19.20.gz
+          gunzip -f mihomo.gz
+          chmod +x mihomo
+          ./mihomo -v
+
+      - name: Filter fast nodes (alive and download >= 2MB/s)
+        run: python3 filter.py
+
       - name: Show counts
         run: |
           python3 - <<'PY'
           import base64
-          d = base64.b64decode(open("sub.txt").read()).decode("utf-8", "ignore")
-          n = sum(1 for l in d.splitlines() if "://" in l)
-          print("nodes:", n)
+          for name in ("sub.txt", "sub-fast.txt"):
+              d = base64.b64decode(open(name).read()).decode("utf-8", "ignore")
+              n = sum(1 for l in d.splitlines() if "://" in l)
+              print(name, "nodes:", n)
           PY
-          ls -la sub.txt clash.yaml links.txt
+          ls -la sub.txt clash.yaml links.txt sub-fast.txt clash-fast.yaml
 
       - name: Commit updated subscription
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sub.txt clash.yaml links.txt
+          git add sub.txt clash.yaml links.txt sub-fast.txt clash-fast.yaml
           if git diff --cached --quiet; then
             echo "no changes"
           else
